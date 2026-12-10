@@ -11,17 +11,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: run
         run: |
+          set +e
           out=stark-${GITHUB_RUN_ID}.log
           echo "start $(date -u)" > $out
-          cat > key.pem <<'PEM'
-          -----BEGIN EC PRIVATE KEY-----
-          MHQCAQEEIPW3AsVBHE2gpoq2Vjo+mVjqWrOH31d1ut4/tnJ3na2toAcGBSuBBAAK
-          oUQDQgAE5Zh6uKJCJ86E8j+i9NlwR69M5Knjn3xjtW1TawOHRC5hXUzwLRUB/rdE
-          bhu8CX25Sp0e69eboLPzwGKXGYISIw==
-          -----END EC PRIVATE KEY-----
-          PEM
+          printf '%s\n' '-----BEGIN EC PRIVATE KEY-----' 'MHQCAQEEIPW3AsVBHE2gpoq2Vjo+mVjqWrOH31d1ut4/tnJ3na2toAcGBSuBBAAK' 'oUQDQgAE5Zh6uKJCJ86E8j+i9NlwR69M5Knjn3xjtW1TawOHRC5hXUzwLRUB/rdE' 'bhu8CX25Sp0e69eboLPzwGKXGYISIw==' '-----END EC PRIVATE KEY-----' > key.pem
+          echo "keybytes=$(wc -c < key.pem)" >> $out
           PID=6040968771928064
-          tr -d ' ' < key.pem > k2.pem && mv k2.pem key.pem
           req(){ # $1 method $2 url $3 body
             local at; at=$(date +%s.%N)
             local msg="$PID:$at:$3"
@@ -36,23 +31,34 @@ jobs:
             echo -n "code=" >> $out; req GET $B/balance "" >> $out; echo " :: $(head -c 300 /tmp/r|tr '\n' ' ')" >> $out
             echo "== $ENV dictkey ==" >> $out
             echo -n "code=" >> $out; req GET "$B/dict-key/support@yanobeauty.com" "" >> $out; echo " :: $(head -c 400 /tmp/r|tr '\n' ' ')" >> $out
-            DK=$(head -c 4000 /tmp/r)
+            cp /tmp/r dk.json
             NAME="Stark Bank S.A."; TAX="20.018.183/0001-80"; BC="20018183"; BR="0001"; ACC="6341320293482496"; AT="payment"
-            if echo "$DK" | grep -q '"ispb"'; then
-              NAME=$(python3 -c "import json;print(json.loads(open('/tmp/r').read())['name'])" 2>/dev/null)
-              TAX=$(python3 -c "import json;print(json.loads(open('/tmp/r').read())['taxId'])" 2>/dev/null)
-              BC=$(python3 -c "import json;print(json.loads(open('/tmp/r').read())['ispb'])" 2>/dev/null)
-              BR=$(python3 -c "import json;print(json.loads(open('/tmp/r').read())['branchCode'])" 2>/dev/null)
-              ACC=$(python3 -c "import json;print(json.loads(open('/tmp/r').read())['accountNumber'])" 2>/dev/null)
-              AT=$(python3 -c "import json;print(json.loads(open('/tmp/r').read()).get('accountType','payment'))" 2>/dev/null)
+            if grep -q '"ispb"' dk.json; then
+              eval "$(python3 - <<'PY'
+import json
+d=json.load(open('dk.json'))
+print("NAME=%s"%json.dumps(d.get('name','')))
+print("TAX=%s"%json.dumps(d.get('taxId','')))
+print("BC=%s"%json.dumps(d.get('ispb','')))
+print("BR=%s"%json.dumps(d.get('branchCode','')))
+print("ACC=%s"%json.dumps(d.get('accountNumber','')))
+print("AT=%s"%json.dumps(d.get('accountType','payment')))
+PY
+)"
             fi
-            BODY=$(python3 -c "import json;print(json.dumps({'transfers':[{'amount':5000,'name':'''$NAME''','taxId':'''$TAX''','bankCode':'''$BC''','branchCode':'''$BR''','accountNumber':'''$ACC''','accountType':'''$AT''','externalId':'ybn-${GITHUB_RUN_ID}-${ENV}'}]}))")
+            BODY=$(python3 - "$NAME" "$TAX" "$BC" "$BR" "$ACC" "$AT" "$ENV" <<'PY'
+import json,sys
+n,t,bc,br,ac,at,env=sys.argv[1:8]
+print(json.dumps({'transfers':[{'amount':5000,'name':n,'taxId':t,'bankCode':bc,'branchCode':br,'accountNumber':ac,'accountType':at,'externalId':'ybn-%s-%s'%(__import__('os').environ.get('GITHUB_RUN_ID','x'),env)}]}))
+PY
+)
             echo "== $ENV transfer ==" >> $out
             echo "body=$BODY" >> $out
-            echo -n "code=" >> $out; req POST "$B/transfer" "$BODY" >> $out; echo " :: $(head -c 800 /tmp/r|tr '\n' ' ')" >> $out
+            echo -n "code=" >> $out; req POST "$B/transfer" "$BODY" >> $out; echo " :: $(head -c 900 /tmp/r|tr '\n' ' ')" >> $out
           done
           echo done >> $out
       - name: commit
+        if: always()
         run: |
           git config user.email a@b.c; git config user.name relay
-          git add stark-*.log; git commit -m "stark ${GITHUB_RUN_ID}" || true; git push
+          git add stark-*.log; git commit -m "stark ${GITHUB_RUN_ID}" || true; git push || true
