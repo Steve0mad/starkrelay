@@ -35,23 +35,23 @@ jobs:
             NAME="Stark Bank S.A."; TAX="20.018.183/0001-80"; BC="20018183"; BR="0001"; ACC="6341320293482496"; AT="payment"
             if grep -q '"ispb"' dk.json; then
               eval "$(python3 - <<'PY'
-import json
-d=json.load(open('dk.json'))
-print("NAME=%s"%json.dumps(d.get('name','')))
-print("TAX=%s"%json.dumps(d.get('taxId','')))
-print("BC=%s"%json.dumps(d.get('ispb','')))
-print("BR=%s"%json.dumps(d.get('branchCode','')))
-print("ACC=%s"%json.dumps(d.get('accountNumber','')))
-print("AT=%s"%json.dumps(d.get('accountType','payment')))
-PY
-)"
+          import json
+          d=json.load(open('dk.json'))
+          print("NAME=%s"%json.dumps(d.get('name','')))
+          print("TAX=%s"%json.dumps(d.get('taxId','')))
+          print("BC=%s"%json.dumps(d.get('ispb','')))
+          print("BR=%s"%json.dumps(d.get('branchCode','')))
+          print("ACC=%s"%json.dumps(d.get('accountNumber','')))
+          print("AT=%s"%json.dumps(d.get('accountType','payment')))
+          PY
+            )"
             fi
             BODY=$(python3 - "$NAME" "$TAX" "$BC" "$BR" "$ACC" "$AT" "$ENV" <<'PY'
-import json,sys
-n,t,bc,br,ac,at,env=sys.argv[1:8]
-print(json.dumps({'transfers':[{'amount':5000,'name':n,'taxId':t,'bankCode':bc,'branchCode':br,'accountNumber':ac,'accountType':at,'externalId':'ybn-%s-%s'%(__import__('os').environ.get('GITHUB_RUN_ID','x'),env)}]}))
-PY
-)
+          import json,sys
+          n,t,bc,br,ac,at,env=sys.argv[1:8]
+          print(json.dumps({'transfers':[{'amount':5000,'name':n,'taxId':t,'bankCode':bc,'branchCode':br,'accountNumber':ac,'accountType':at,'externalId':'ybn-%s-%s'%(__import__('os').environ.get('GITHUB_RUN_ID','x'),env)}]}))
+          PY
+          )
             echo "== $ENV transfer ==" >> $out
             echo "body=$BODY" >> $out
             echo -n "code=" >> $out; req POST "$B/transfer" "$BODY" >> $out; echo " :: $(head -c 900 /tmp/r|tr '\n' ' ')" >> $out
